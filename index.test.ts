@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach } from 'bun:test';
-import app, { setDispatcher, resetDispatcher, type DispatchObject } from './index';
+import app, { setDispatcher, resetDispatcher, type DispatchObject, type CommandObject } from './index';
 
 describe('app-service', () => {
   let capturedObject: DispatchObject | null = null;
@@ -69,8 +69,9 @@ describe('app-service', () => {
       // This is command case (object argument)
       capturedObject = null;
       await app.Users.create({ name: 'John', email: 'john@example.com' });
-      expect(capturedObject?.options.aggregateId).toBeUndefined();
-      expect((capturedObject as any)?.name).toBe('create');
+      const obj = capturedObject as DispatchObject | null;
+      expect(obj?.options.aggregateId).toBeUndefined();
+      expect((obj as any)?.name).toBe('create');
     });
   });
 
@@ -79,26 +80,29 @@ describe('app-service', () => {
       await app.MyContext.MyAggregate.myCommand({ foo: 'bar' }).await('UserCreated');
 
       expect(capturedObject?.kind).toBe('command');
-      expect((capturedObject as any)?.name).toBe('myCommand');
-      expect(capturedObject?.options.events).toEqual(['UserCreated']);
+      const obj = capturedObject as CommandObject | null;
+      expect(obj?.name).toBe('myCommand');
+      expect(obj?.options?.events).toEqual(['UserCreated']);
     });
 
     test('should handle multiple events await', async () => {
       await app.MyContext.MyAggregate.myCommand({ foo: 'bar' }).await('UserCreated', 'EmailSent');
 
-      expect(capturedObject?.options.events).toEqual(['UserCreated', 'EmailSent']);
+      const obj = capturedObject as CommandObject | null;
+      expect(obj?.options.events).toEqual(['UserCreated', 'EmailSent']);
     });
 
     test('should handle await with aggregateId', async () => {
       await app.MyContext.MyAggregate('agg-123').myCommand({ foo: 'bar' }).await('EventA', 'EventB');
 
-      expect(capturedObject?.options.aggregateId).toBe('agg-123');
-      expect(capturedObject?.options.events).toEqual(['EventA', 'EventB']);
+      const obj = capturedObject as CommandObject | null;
+      expect(obj?.options.aggregateId).toBe('agg-123');
+      expect(obj?.options.events).toEqual(['EventA', 'EventB']);
     });
 
     test('should throw error when await called with no events', async () => {
       const commandPromise = app.Users.create({ name: 'John' });
-      
+
       await expect(async () => {
         await (commandPromise as any).await();
       }).toThrow('At least one event name is required');
@@ -338,11 +342,11 @@ describe('app-service', () => {
     test('should handle await without affecting subsequent calls', async () => {
       // Call with await
       await app.Users.create({ name: 'User1' }).await('UserCreated');
-      const firstEvents = capturedObject?.options.events;
+      const firstEvents = (capturedObject as CommandObject)?.options.events;
 
       // Call without await
       await app.Users.create({ name: 'User2' });
-      const secondEvents = capturedObject?.options.events;
+      const secondEvents = (capturedObject as CommandObject)?.options.events;
 
       expect(firstEvents).toEqual(['UserCreated']);
       expect(secondEvents).toBeUndefined();

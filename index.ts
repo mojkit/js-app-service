@@ -231,11 +231,8 @@ function createAwaitableCommand(
   };
 
   // Create a thenable object that delays execution
-  const promise = {
-    // Make it look like a Promise to testing libraries
+  const promise: AwaitableCommand = {
     [Symbol.toStringTag]: 'Promise',
-    constructor: Promise,
-    
     then(onFulfilled?: any, onRejected?: any) {
       return getExecutionPromise().then(onFulfilled, onRejected);
     },
@@ -245,7 +242,10 @@ function createAwaitableCommand(
     finally(onFinally?: any) {
       return getExecutionPromise().finally(onFinally);
     },
-  } as AwaitableCommand;
+    [AWAITABLE_COMMAND]: true,
+    await: (() => null) as never,
+    on: (() => null) as never,
+  };
 
   // Add the await method
   promise.await = (...events: string[]): AwaitableCommand => {
