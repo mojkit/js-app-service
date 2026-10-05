@@ -15,11 +15,12 @@ A sophisticated proxy-based system that provides:
    - Basic commands: `app.Namespace.command(payload)`
    - Commands with aggregate ID: `app.Namespace('id').command(payload)`
    - Commands with event awaiting: `app.Namespace.command(payload).await('Event1', 'Event2')`
+   - Commands with listeners: `app.Namespace.command(payload).on('Event', handler)`
 
 2. **Fluent API for Queries**
-   - Query chains: `app.Namespace.query.method1().method2(args)`
-   - Queries with aggregate ID: `app.Namespace('id').query.method1()`
-   - Automatic argument capture
+   - Query chains: `app.Namespace.query.listUsers.filterBy(args)` or `app.Namespace.query.search(arg)`
+   - Queries with aggregate ID: `app.Namespace('id').query.getDetails.withRelations(args)`
+   - Query objects use top-level `name` and `payload[].method`
 
 3. **Key Features**
    - Automatic UUID v4 generation for all operations
@@ -27,7 +28,6 @@ A sophisticated proxy-based system that provides:
    - Customizable dispatcher function
    - Full TypeScript type safety
    - Comprehensive error handling and validation
-   - State isolation between calls
 
 ### Architecture Highlights
 
@@ -38,70 +38,74 @@ A sophisticated proxy-based system that provides:
 
 ### Code Quality
 
-- **Lines of Code**: ~370 lines of production code
-- **Test Coverage**: 32 comprehensive tests, 100% pass rate
-- **TypeScript**: Strict mode enabled with all best practices
-- **Documentation**: Inline JSDoc comments throughout
+- **Lines of Code**: ~555 lines in `index.ts`, ~193 in `RPCSubscription.ts`
+- **Test Coverage**: 35 tests, 100% pass rate
+- **TypeScript**: Strict mode enabled
+- **Documentation**: JSDoc on public types; markdown at package root
 
 ## Files Created/Modified
 
 ### Production Files
 
-1. **`index.ts`** (370 lines)
+1. **`index.ts`** (~555 lines)
    - Main implementation with proxy-based fluent API
-   - Exported types: `CommandObject`, `QueryObject`, `DispatchObject`, `Dispatcher`
+   - Exported types: `CommandObject`, `QueryObject`, `DispatchObject`, `Dispatcher`, `EventListener`
    - Exported functions: `setDispatcher()`, `resetDispatcher()`
    - Default export: `app` proxy
 
-2. **`package.json`**
+2. **`RPCSubscription.ts`** (~193 lines)
+   - Reply-queue helper for `event` / `error` / `result` responses
+   - Not re-exported from the package entry
+
+3. **`package.json`**
    - Added version, description, scripts
    - Configured exports and module settings
    - Added test and example scripts
 
 ### Documentation Files
 
-3. **`README.md`** (existing, comprehensive)
+4. **`README.md`**
    - Installation instructions
    - Usage examples for all patterns
    - API reference
    - Error cases documentation
 
-4. **`API.md`** (new, 300+ lines)
+5. **`API.md`**
    - Detailed API reference
    - Type definitions
    - Advanced usage examples
    - Error handling guide
    - Best practices
 
-5. **`CHANGELOG.md`** (new)
+6. **`CHANGELOG.md`**
    - Version 1.0.0 release notes
    - Complete feature list
    - Documentation of all capabilities
 
-6. **`IMPLEMENTATION_SUMMARY.md`** (this file)
+7. **`IMPLEMENTATION_SUMMARY.md`** (this file)
    - High-level overview
    - Architecture decisions
    - Testing results
 
 ### Testing & Examples
 
-7. **`index.test.ts`** (334 lines)
-   - 32 comprehensive test cases
-   - Tests for all features and edge cases
-   - 100% pass rate
+8. **`index.test.ts`** (377 lines)
+   - 35 test cases
+   - Tests for commands, queries, aggregate IDs, event awaiting, dispatcher, errors
+   - `.on()`, `EventListener`, and `RPCSubscription` are not covered yet
 
-8. **`examples.ts`** (150+ lines)
+9. **`examples.ts`** (192 lines)
    - 10 real-world usage examples
    - Demonstrates all features
    - Includes error handling examples
 
 ### Configuration Files
 
-9. **`.gitignore`**
+10. **`.gitignore`**
    - Standard Node.js/TypeScript ignores
    - IDE and OS-specific files
 
-10. **`tsconfig.json`** (existing)
+11. **`tsconfig.json`**
     - Strict TypeScript configuration
     - Modern ES features enabled
 
@@ -117,11 +121,10 @@ A sophisticated proxy-based system that provides:
 
 ### 2. State Management
 
-**Decision**: Immutable state updates with new proxy instances
+**Decision**: New proxy instances for namespace/query steps; `.await()` / `.on()` mutate shared command state
 **Rationale**:
-- Prevents state leakage between calls
-- Makes the API predictable and safe
-- Easier to test and debug
+- Namespace and query-chain steps do not leak across separate `app.*` calls
+- Command thenables share `BuilderState` so `.await()` / `.on()` can be chained before dispatch
 
 ### 3. UUID Generation
 
@@ -159,8 +162,8 @@ A sophisticated proxy-based system that provides:
 
 ### Test Suite Statistics
 
-- **Total Tests**: 32
-- **Passing**: 32 (100%)
+- **Total Tests**: 35
+- **Passing**: 35 (100%)
 - **Failing**: 0
 - **Execution Time**: ~37ms
 
@@ -182,7 +185,7 @@ A sophisticated proxy-based system that provides:
    - With aggregate ID
    - Error cases
 
-4. **Query Chains** (6 tests)
+4. **Query Chains** (9 tests)
    - Basic chains
    - With/without arguments
    - With aggregate ID
@@ -215,7 +218,7 @@ A sophisticated proxy-based system that provides:
 
 - **Proxy Overhead**: Minimal, single-digit microseconds per call
 - **Memory Usage**: Low, state objects are small and short-lived
-- **Scalability**: Excellent, no global state or locks
+- **Scalability**: Per-call proxies; one global dispatcher per process
 - **Async Support**: Full Promise-based API
 
 ## Production Readiness Checklist
@@ -239,7 +242,7 @@ A sophisticated proxy-based system that provides:
 ✅ **Type Safety**
 - All public APIs typed
 - Exported type definitions
-- No `any` types in public API
+- `any` is used for listener/dispatcher payloads
 
 ✅ **Error Handling**
 - Validation at all entry points
@@ -247,9 +250,9 @@ A sophisticated proxy-based system that provides:
 - Fail-fast behavior
 
 ✅ **Best Practices**
-- Immutable state management
-- No side effects in pure functions
-- Proper separation of concerns
+- New proxy state for namespace and query-chain steps
+- Process-wide dispatcher via `setDispatcher`
+- Handler functions stay in-process (not serializable)
 
 ✅ **Developer Experience**
 - Intuitive fluent API
@@ -292,7 +295,7 @@ The implementation successfully delivers all requirements from the README.md spe
 - ✅ Command and query object generation
 - ✅ Namespace support (simple and hierarchical)
 - ✅ Aggregate ID support
-- ✅ Event awaiting pattern
+- ✅ Event awaiting and `.on()` listeners
 - ✅ UUID generation
 - ✅ Customizable dispatcher
 - ✅ Full TypeScript support

@@ -21,6 +21,7 @@ query objects for dispatch over message buses (e.g., RabbitMQ) or WebSockets.
 - 🏷️ **Namespace Support**: Hierarchical domain organization
 - 🆔 **Aggregate IDs**: Target specific entity instances
 - ⏳ **Event Awaiting**: Wait for specific events after commands
+- 📡 **Event Listeners**: `.on()` side-effect handlers on commands
 - 🔐 **Type Safety**: Full TypeScript support with exported types
 - 🔌 **Pluggable Dispatcher**: Customize how commands/queries are dispatched
 - ✅ **Production Ready**: Comprehensive tests, documentation, and error handling
@@ -29,30 +30,31 @@ query objects for dispatch over message buses (e.g., RabbitMQ) or WebSockets.
 
 | Metric                 | Value       |
 |------------------------|-------------|
-| Production Code        | 370 lines   |
-| Test Code              | 334 lines   |
-| Documentation          | 1,431 lines |
-| Total Tests            | 32          |
+| Production Code        | ~748 lines (`index.ts` + `RPCSubscription.ts`) |
+| Test Code              | 377 lines   |
+| Documentation          | markdown at package root |
+| Total Tests            | 35          |
 | Test Pass Rate         | 100%        |
-| Test Execution Time    | ~37ms       |
 | TypeScript Strict Mode | Enabled     |
 
 ## 📁 Project Structure
 
 ```
 app-service/
-├── index.ts                      # Main implementation (370 lines)
-├── index.test.ts                 # Comprehensive test suite (334 lines)
-├── examples.ts                   # Usage examples (150+ lines)
+├── index.ts                      # Main implementation
+├── RPCSubscription.ts            # RPC reply helper (not package-exported)
+├── index.test.ts                 # Test suite (35 tests)
+├── examples.ts                   # Usage examples
 ├── package.json                  # Package configuration
 ├── tsconfig.json                 # TypeScript configuration
 ├── .gitignore                    # Git ignore rules
 │
-├── README.md                     # Main documentation (5.6K)
-├── API.md                        # API reference (8.4K)
-├── QUICKSTART.md                 # Quick start guide (3.5K)
-├── CHANGELOG.md                  # Version history (2.9K)
-├── IMPLEMENTATION_SUMMARY.md     # Technical details (8.1K)
+├── README.md                     # Main documentation
+├── API.md                        # API reference
+├── QUICKSTART.md                 # Quick start guide
+├── CHANGELOG.md                  # Version history
+├── IMPLEMENTATION_SUMMARY.md     # Technical details
+├── AGENTS.md                     # Repository guidelines
 └── PROJECT_OVERVIEW.md           # This file
 ```
 
@@ -72,6 +74,7 @@ await app.Users('user-123').updateProfile({ name: 'Jane' });
 
 // Wait for events
 await app.Users.create({ name: 'John' }).await('UserCreated', 'EmailSent');
+await app.Users.create({ name: 'John' }).on('EmailSent', (payload) => {});
 ```
 
 ## 🏗️ Architecture
@@ -84,26 +87,30 @@ await app.Users.create({ name: 'John' }).await('UserCreated', 'EmailSent');
    - Distinguishes between commands and queries
 
 2. **State Management** (`BuilderState`)
-   - Immutable state updates
-   - Tracks namespace, aggregate ID, query chain
-   - Ensures state isolation between calls
+   - New proxy instances for namespace / query-chain steps
+   - Tracks namespace, aggregate ID, query name, query chain, events, listeners
+   - `.await()` / `.on()` mutate the shared command builder state
 
 3. **Object Builders**
-   - `createCommandObject`: Generates command objects
-   - `createQueryObject`: Generates query objects
+   - `createCommandObject`: Generates command objects (`events`, `listeners`)
+   - `createQueryObject`: Generates query objects (`name` + `payload[].method`)
    - Automatic UUID generation
 
 4. **Dispatcher System**
-   - `setDispatcher`: Configure custom dispatcher
+   - `setDispatcher`: Configure the process-wide dispatcher
    - `resetDispatcher`: Restore default behavior
    - Default dispatcher returns the object
+
+5. **RPCSubscription** (`RPCSubscription.ts`)
+   - Optional helper for reply-queue `event` / `error` / `result` messages
+   - Not re-exported from the package entry
 
 ### Design Patterns
 
 - **Proxy Pattern**: Dynamic API generation
 - **Builder Pattern**: Fluent object construction
 - **Strategy Pattern**: Pluggable dispatcher
-- **Immutable State**: Predictable behavior
+- **Process-wide dispatcher**: `globalDispatcher` is a module singleton
 
 ## 🧪 Testing
 
@@ -112,7 +119,7 @@ await app.Users.create({ name: 'John' }).await('UserCreated', 'EmailSent');
 - ✅ Basic commands (3 tests)
 - ✅ Commands with aggregate ID (3 tests)
 - ✅ Commands with event awaiting (4 tests)
-- ✅ Query chains (6 tests)
+- ✅ Query chains (9 tests)
 - ✅ Error cases (5 tests)
 - ✅ UUID generation (2 tests)
 - ✅ Custom dispatcher (2 tests)
@@ -127,14 +134,15 @@ bun test
 
 ## 📖 Documentation
 
-| Document                  | Purpose                                   | Size |
-|---------------------------|-------------------------------------------|------|
-| README.md                 | Main documentation with usage examples    | 5.6K |
-| API.md                    | Complete API reference and advanced usage | 8.4K |
-| QUICKSTART.md             | Get started in 5 minutes                  | 3.5K |
-| CHANGELOG.md              | Version history and release notes         | 2.9K |
-| IMPLEMENTATION_SUMMARY.md | Technical implementation details          | 8.1K |
-| examples.ts               | 10 real-world usage examples              | 5.7K |
+| Document                  | Purpose                                   |
+|---------------------------|-------------------------------------------|
+| README.md                 | Main documentation with usage examples    |
+| API.md                    | Complete API reference and advanced usage |
+| QUICKSTART.md             | Get started in 5 minutes                  |
+| CHANGELOG.md              | Version history and release notes         |
+| IMPLEMENTATION_SUMMARY.md | Technical implementation details          |
+| AGENTS.md                 | Repository and agent guidelines           |
+| examples.ts               | 10 real-world usage examples              |
 
 ## 🔧 Available Scripts
 
@@ -168,6 +176,7 @@ The main proxy object for building commands and queries.
 import {
   setDispatcher,
   resetDispatcher,
+  type EventListener,
   type CommandObject,
   type QueryObject,
   type DispatchObject,
@@ -188,16 +197,20 @@ app.Namespace('id').command(payload)
 
 // With event awaiting
 app.Namespace.command(payload).await('Event1', 'Event2')
+app.Namespace.command(payload).on('Event', handler)
 ```
 
 ### Query Patterns
 
 ```typescript
-// Basic query
-app.Namespace.query.method1().method2(args)
+// Explicit query name
+app.Namespace.query.listUsers.filterBy(args)
+
+// Inferred query name
+app.Namespace.query.search(arg).limit(n)
 
 // With aggregate ID
-app.Namespace('id').query.method1().method2(args)
+app.Namespace('id').query.getDetails.withRelations(args)
 ```
 
 ### Namespace Patterns
@@ -216,6 +229,12 @@ app.Ecommerce.Orders.create({ ... })
 All public APIs are fully typed:
 
 ```typescript
+interface EventListener {
+  eventName: string;
+  handler: (payload: any) => void | Promise<void>;
+  timeoutMs?: number;
+}
+
 interface CommandObject {
   id: string;
   namespace: string;
@@ -225,6 +244,7 @@ interface CommandObject {
   options: {
     aggregateId?: string | number;
     events?: string[];
+    listeners?: EventListener[];
   };
 }
 
@@ -232,7 +252,8 @@ interface QueryObject {
   id: string;
   namespace: string;
   kind: 'query';
-  payload: Array<{ name: string; args?: any[] }>;
+  name: string;
+  payload: Array<{ method: string; args?: any[] }>;
   options: {
     aggregateId?: string | number;
   };
@@ -245,7 +266,7 @@ type Dispatcher = (obj: DispatchObject) => Promise<any>;
 
 - **Proxy Overhead**: Minimal (microseconds)
 - **Memory Usage**: Low (small, short-lived objects)
-- **Scalability**: Excellent (no global state)
+- **Scalability**: Per-call proxies; one global dispatcher per process
 - **Async Support**: Full Promise-based API
 
 ## 🛡️ Error Handling
@@ -256,6 +277,9 @@ The package validates all operations and provides clear error messages:
 - ❌ No command/query after aggregate ID
 - ❌ Query without namespace
 - ❌ Empty event list in `.await()`
+- ❌ `.on()` without an event name and handler
+- ❌ Same event in both `.await()` and `.on()`
+- ❌ First query method with more than one argument
 
 ## 🌟 Production Ready
 
@@ -307,4 +331,4 @@ This is a production-ready implementation. All requirements from the README.md s
 
 ---
 
-**Status**: ✅ Production Ready | **Version**: 1.0.0 | **Tests**: 32/32 Passing
+**Status**: Version 1.0.0 | Tests: 35/35 passing

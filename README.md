@@ -73,7 +73,42 @@ await app.MyContext.MyAggregate.myCommand({ foo: 'bar' }).await('UserCreated', '
 **Note:** When `.await()` is used, the command waits for the specified event(s).
 Without `.await()`, it follows the RPC pattern and waits for a direct response.
 
+Dispatch happens when the command thenable is awaited (or `.then()` / `.catch()` / `.finally()` is used). `.await()` and `.on()` must be chained before that.
+
+### Command with Event Listeners
+
+`.on()` registers a side-effect listener. It does not resolve the command promise. Chain it after the command call (it can be combined with `.await()`):
+
+```typescript
+await app.MyContext.MyAggregate.myCommand({ foo: 'bar' })
+  .await('UserCreated')
+  .on('EmailSent', (payload) => {
+    console.log(payload);
+  }, { timeoutMs: 5000 });
+
+// Produces:
+{
+  id: '550e8400-e29b-41d4-a716-446655440000',
+  namespace: 'MyContext.MyAggregate',
+  kind: 'command',
+  name: 'myCommand',
+  payload: { foo: 'bar' },
+  options: {
+    events: ['UserCreated'],
+    listeners: [
+      { eventName: 'EmailSent', handler: [Function], timeoutMs: 5000 }
+    ]
+  }
+}
+```
+
+The same event name cannot appear in both `.await()` and `.on()`. Handler functions live on the object; they are not JSON-serializable.
+
 ### Query Chain
+
+Queries have a top-level `name`. Chained methods go in `payload` as `{ method, args? }`.
+
+**Explicit query name** (property access, then methods):
 
 ```typescript
 await app.MyContext.MyAggregate.query.listUsers.filterBy({ active: true }).limit(10);
@@ -83,14 +118,36 @@ await app.MyContext.MyAggregate.query.listUsers.filterBy({ active: true }).limit
   id: '550e8400-e29b-41d4-a716-446655440000',
   namespace: 'MyContext.MyAggregate',
   kind: 'query',
+  name: 'listUsers',
   payload: [
-    { name: 'listUsers' },
-    { name: 'filterBy', args: [{ active: true }] },
-    { name: 'limit', args: [10] }
+    { method: 'filterBy', args: [{ active: true }] },
+    { method: 'limit', args: [10] }
   ],
   options: {}
 }
 ```
+
+**Inferred query name** (the first method is called directly):
+
+```typescript
+await app.Products.query.search('laptop');
+
+// Produces:
+{
+  id: '550e8400-e29b-41d4-a716-446655440000',
+  namespace: 'Products',
+  kind: 'query',
+  name: 'search',
+  payload: [
+    { method: '', args: ['laptop'] }
+  ],
+  options: {}
+}
+```
+
+Calling that first method with more than one argument throws. Further chained methods may take any number of arguments.
+
+The query must include at least one chain step after `.query` before it is awaitable (`await app.Users.query.getAll` does not dispatch).
 
 ### Query with Aggregate ID
 
@@ -102,9 +159,9 @@ await app.MyContext.MyAggregate('aggregate-123').query.getDetails.withRelations(
   id: '550e8400-e29b-41d4-a716-446655440000',
   namespace: 'MyContext.MyAggregate',
   kind: 'query',
+  name: 'getDetails',
   payload: [
-    { name: 'getDetails' },
-    { name: 'withRelations', args: ['orders'] }
+    { method: 'withRelations', args: ['orders'] }
   ],
   options: {
     aggregateId: 'aggregate-123'
@@ -128,6 +185,7 @@ app.<Namespace>.<Command|Query>
 ```typescript
 app.<Namespace>.<commandName>(payload)
 app.<Namespace>.<commandName>(payload).await(...eventNames)
+app.<Namespace>.<commandName>(payload).on(eventName, handler, options?)
 app.<Namespace>(aggregateId).<commandName>(payload)
 app.<Namespace>(aggregateId).<commandName>(payload).await(...eventNames)
 ```
@@ -135,21 +193,27 @@ app.<Namespace>(aggregateId).<commandName>(payload).await(...eventNames)
 **Parameters:**
 - `aggregateId`: `string | number` - Optional identifier for the aggregate instance
 - `payload`: `object` - Single object containing command data
-- `eventNames`: `string[]` - Optional list of events to wait for
+- `eventNames`: `string[]` - Optional list of events that resolve the command
+- `eventName` / `handler`: Side-effect listener via `.on()`; optional `{ timeoutMs?: number }`
+
+`query`, `on`, `then`, `catch`, and `finally` are reserved on the proxy and cannot be used as command names.
 
 ### Query Pattern
 
 ```typescript
-app.<Namespace>.query.<method1>().<method2>(args)...
-app.<Namespace>(aggregateId).query.<method1>().<method2>(args)...
+app.<Namespace>.query.<queryName>.<method>(args)...
+app.<Namespace>.query.<queryName>(arg).<method>(args)...
+app.<Namespace>(aggregateId).query.<queryName>.<method>(args)...
 ```
 
 **Query chains:**
 - Start with the literal keyword `query`
-- Each subsequent can be string or method
-- Each subsequent method call is captured with its arguments
-- Methods or strings without arguments are captured as `{ name: 'methodName' }` or `{ name: 'string' }`
-- Methods with arguments are captured as `{ name: 'methodName', args: [...] }`
+- The next property is the query `name`
+- If that name is **called**, the name is inferred from the call; the first payload item is `{ method: '', args }`
+- If that name is **not** called, later property accesses become payload methods
+- Methods without arguments are captured as `{ method: 'methodName' }`
+- Methods with arguments are captured as `{ method: 'methodName', args: [...] }`
+- The first payload item may have at most one argument
 
 ### Output Object Structure
 
@@ -157,7 +221,7 @@ app.<Namespace>(aggregateId).query.<method1>().<method2>(args)...
 
 ```typescript
 {
-  id: string;              // Auto-generated UUID
+  id: string;              // Auto-generated UUID v4
   namespace: string;       // The full namespace path
   kind: 'command';
   name: string;            // The command method name
@@ -165,19 +229,25 @@ app.<Namespace>(aggregateId).query.<method1>().<method2>(args)...
   options: {
     aggregateId?: string | number;
     events?: string[];
+    listeners?: Array<{
+      eventName: string;
+      handler: (payload: any) => void | Promise<void>;
+      timeoutMs?: number;
+    }>;
   }
 }
 ```
 
 #### Query Object
 
-  ```typescript
+```typescript
 {
-  id: string;              // Auto-generated UUID
+  id: string;              // Auto-generated UUID v4
   namespace: string;       // The full namespace path
   kind: 'query';
+  name: string;            // Query name (explicit or inferred)
   payload: Array<{
-    name: string;
+    method: string;
     args?: any[];
   }>;
   options: {
@@ -222,6 +292,12 @@ app.MyContext.MyAggregate('id-123');
 
 // aggregateId without value
 app.MyContext.MyAggregate().myCommand({ foo: 'bar' });
+
+// First invoked query method with more than one argument
+app.UserManagement.query.getUserInfo('user-123', 'extra-arg');
+
+// Empty .await() list
+app.Users.create({ name: 'John' }).await();
 ```
 
 ## TypeScript Support

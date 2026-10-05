@@ -6,6 +6,7 @@
 - [Core Concepts](#core-concepts)
 - [API Reference](#api-reference)
 - [Type Definitions](#type-definitions)
+- [RPCSubscription](#rpcsubscription-file-import)
 - [Advanced Usage](#advanced-usage)
 - [Error Handling](#error-handling)
 
@@ -27,10 +28,11 @@ app.<Namespace>.<commandName>(payload)
 
 ### Query Pattern
 
-Queries represent read operations. They start with the `query` keyword and support method chaining:
+Queries represent read operations. They start with the `query` keyword. The next property is the query name; further calls are captured in `payload`:
 
 ```typescript
-app.<Namespace>.query.<method1>().<method2>(args)...
+app.<Namespace>.query.<queryName>.<method>(args)...
+app.<Namespace>.query.<queryName>(arg).<method>(args)...
 ```
 
 ### Namespace
@@ -56,6 +58,22 @@ The main proxy object that provides the fluent API.
 ```typescript
 import app from '@mojkit/app-service';
 ```
+
+### Named Exports
+
+```typescript
+import {
+  setDispatcher,
+  resetDispatcher,
+  type EventListener,
+  type CommandObject,
+  type QueryObject,
+  type DispatchObject,
+  type Dispatcher,
+} from '@mojkit/app-service';
+```
+
+`RPCSubscription` and `RPCResponse` are defined in `RPCSubscription.ts` and are not re-exported from the package entry. A custom dispatcher can import that file to match reply-queue messages to `options.events` and `options.listeners`.
 
 ### Commands
 
@@ -119,9 +137,63 @@ await app.Users.create({ name: 'John' }).await('UserCreated', 'EmailSent');
 
 **Note:** When `.await()` is used, the command waits for the specified event(s). Without `.await()`, it follows the RPC pattern and waits for a direct response.
 
+The command is dispatched only when the returned thenable is awaited (or `.then()` / `.catch()` / `.finally()` is called). Chain `.await()` and `.on()` before awaiting.
+
+#### Command with Event Listeners
+
+`.on(eventName, handler, options?)` attaches a side-effect listener. Listeners do not resolve the command. Chain `.on()` after the command call:
+
+```typescript
+await app.Users.create({ name: 'John' })
+  .on('EmailSent', (payload) => {
+    console.log(payload);
+  }, { timeoutMs: 5000 });
+```
+
+**Output:**
+```json
+{
+  "id": "uuid-v4",
+  "namespace": "Users",
+  "kind": "command",
+  "name": "create",
+  "payload": { "name": "John" },
+  "options": {
+    "listeners": [
+      { "eventName": "EmailSent", "timeoutMs": 5000 }
+    ]
+  }
+}
+```
+
+The `handler` function is present on the in-memory object but omitted from JSON. An event name cannot be used in both `.await()` and `.on()`. `timeoutMs: 0` is treated as omitted.
+
 ### Queries
 
-#### Basic Query Chain
+Queries always include a top-level `name`. Payload items use `method` (not `name`). An empty `method` (`''`) means the query name was invoked directly.
+
+#### Explicit query name
+
+```typescript
+await app.Users.query.listUsers.filterBy({ active: true }).limit(10);
+```
+
+**Output:**
+```json
+{
+  "id": "uuid-v4",
+  "namespace": "Users",
+  "kind": "query",
+  "name": "listUsers",
+  "payload": [
+    { "method": "filterBy", "args": [{ "active": true }] },
+    { "method": "limit", "args": [10] }
+  ],
+  "options": {}
+}
+```
+
+#### Inferred query name
 
 ```typescript
 await app.Users.query.findAll().where({ active: true }).limit(10);
@@ -133,19 +205,24 @@ await app.Users.query.findAll().where({ active: true }).limit(10);
   "id": "uuid-v4",
   "namespace": "Users",
   "kind": "query",
+  "name": "findAll",
   "payload": [
-    { "name": "findAll" },
-    { "name": "where", "args": [{ "active": true }] },
-    { "name": "limit", "args": [10] }
+    { "method": "", "args": [] },
+    { "method": "where", "args": [{ "active": true }] },
+    { "method": "limit", "args": [10] }
   ],
   "options": {}
 }
 ```
 
+The first payload item may have at most one argument. Later methods may take any number of arguments.
+
+Await the query only after at least one chain step: `await app.Users.query.getAll` does not dispatch; `await app.Users.query.getAll()` or `await app.Users.query.getAll.execute()` does. Query thenables implement `.then()` and `.catch()` but not `.finally()`. Each await dispatches again.
+
 #### Query with Aggregate ID
 
 ```typescript
-await app.Users('user-123').query.getProfile().withRelations('orders');
+await app.Users('user-123').query.getProfile.withRelations('orders');
 ```
 
 **Output:**
@@ -154,9 +231,9 @@ await app.Users('user-123').query.getProfile().withRelations('orders');
   "id": "uuid-v4",
   "namespace": "Users",
   "kind": "query",
+  "name": "getProfile",
   "payload": [
-    { "name": "getProfile" },
-    { "name": "withRelations", "args": ["orders"] }
+    { "method": "withRelations", "args": ["orders"] }
   ],
   "options": {
     "aggregateId": "user-123"
@@ -168,7 +245,7 @@ await app.Users('user-123').query.getProfile().withRelations('orders');
 
 #### `setDispatcher(dispatcher: Dispatcher)`
 
-Sets a custom dispatcher function that will be called with the generated command/query object.
+Sets a process-wide dispatcher function that will be called with the generated command/query object. There is a single global dispatcher.
 
 ```typescript
 import { setDispatcher } from '@mojkit/app-service';
@@ -183,6 +260,8 @@ setDispatcher(async (obj) => {
 **Parameters:**
 - `dispatcher`: A function that takes a `DispatchObject` and returns a `Promise<any>`
 
+If `obj.kind === 'command'` and `obj.options.listeners` is set, keep the handler functions in-process. `JSON.stringify(obj)` drops them.
+
 #### `resetDispatcher()`
 
 Resets the dispatcher to the default (which just returns the object).
@@ -194,6 +273,16 @@ resetDispatcher();
 ```
 
 ## Type Definitions
+
+### `EventListener`
+
+```typescript
+interface EventListener {
+  eventName: string;
+  handler: (payload: any) => void | Promise<void>;
+  timeoutMs?: number;
+}
+```
 
 ### `CommandObject`
 
@@ -207,6 +296,7 @@ interface CommandObject {
   options: {
     aggregateId?: string | number;
     events?: string[];
+    listeners?: EventListener[];
   };
 }
 ```
@@ -218,8 +308,9 @@ interface QueryObject {
   id: string;              // Auto-generated UUID v4
   namespace: string;       // The full namespace path
   kind: 'query';
+  name: string;            // Explicit or inferred query name
   payload: Array<{
-    name: string;
+    method: string;
     args?: any[];
   }>;
   options: {
@@ -239,6 +330,25 @@ type DispatchObject = CommandObject | QueryObject;
 ```typescript
 type Dispatcher = (obj: DispatchObject) => Promise<any>;
 ```
+
+### `RPCSubscription` (file import)
+
+Not exported from `@mojkit/app-service`. Import `./RPCSubscription.ts` when using this package from source.
+
+```typescript
+import { RPCSubscription, type RPCResponse } from './RPCSubscription';
+```
+
+`RPCResponse` is `{ type: 'event' | 'error' | 'result'; messageId: string; eventName?: string; payload?: unknown; error?: { errorCode: string; message: string; data?: unknown } }`.
+
+Construct with `(messageId, awaitedEvents, listeners, rpcTimeoutMs, resolve, reject)`, then:
+
+- `startRPCTimeout()` / `startListenerTimeouts()` — timers (`rpcTimeoutMs > 0`; per-listener `timeoutMs > 0`)
+- `setUnsubscribe(fn)` — called from `cleanup()` after resolve/reject/timeout
+- `handleResponse(response)` — ignores other `messageId`s; `error` rejects; awaited `event` resolves; matching listener runs `handler`; `result` resolves with `payload`
+- `forceCleanup()` — cancels timers and unsubscribes without resolving or rejecting
+
+Listeners are stored by `eventName` (one handler per name). `handler` is invoked without awaiting.
 
 ## Advanced Usage
 
@@ -363,8 +473,31 @@ app.query;
 #### Empty Event List in await()
 
 ```typescript
-// ❌ Error: At least one event name is required for .await()
+// Error: At least one event name is required for .await()
 await app.Users.create({ name: 'John' }).await();
+```
+
+#### Invalid .on() arguments
+
+```typescript
+// Error: .on() requires an event name and a handler function
+await app.Users.create({ name: 'John' }).on('', () => {});
+```
+
+#### Event in both .await() and .on()
+
+```typescript
+// Error: Event "UserCreated" cannot appear in both .await() and .on()
+await app.Users.create({ name: 'John' })
+  .await('UserCreated')
+  .on('UserCreated', () => {});
+```
+
+#### First query method with more than one argument
+
+```typescript
+// Error: First method in query chain can only have one argument
+await app.Users.query.getUserInfo('user-123', 'extra-arg');
 ```
 
 ### Best Practices
@@ -373,7 +506,7 @@ await app.Users.create({ name: 'John' }).await();
 
 2. **Use aggregate IDs for entity-specific operations**: When operating on a specific entity, use the aggregate ID pattern.
 
-3. **Choose between RPC and event-driven patterns**: Use `.await()` for event-driven patterns, omit it for RPC.
+3. **Choose between RPC, event awaiting, and listeners**: `.await()` resolves the command from an event. `.on()` is for side effects only. Omit both for a direct RPC result.
 
 4. **Handle dispatcher errors**: Always wrap dispatcher calls in try-catch blocks.
 
@@ -401,7 +534,7 @@ await app.Users.create({ name: 'John' });
 See `examples.ts` for comprehensive usage examples including:
 - Basic commands and queries
 - Aggregate ID usage
-- Event awaiting
+- Event awaiting and listeners
 - Custom dispatchers
 - Real-world scenarios (user management, e-commerce)
 - Error handling

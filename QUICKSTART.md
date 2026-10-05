@@ -52,10 +52,11 @@ console.log(users);
 //   id: "uuid-v4",
 //   namespace: "Users",
 //   kind: "query",
+//   name: "findAll",
 //   payload: [
-//     { name: "findAll" },
-//     { name: "where", args: [{ active: true }] },
-//     { name: "limit", args: [10] }
+//     { method: "", args: [] },
+//     { method: "where", args: [{ active: true }] },
+//     { method: "limit", args: [10] }
 //   ],
 //   options: {}
 // }
@@ -73,14 +74,22 @@ await app.Users('user-123').updateProfile({
 await app.Users('user-123').query.getProfile();
 ```
 
-### 5. Wait for events
+### 5. Wait for events or listen for side effects
 
 ```typescript
-// Create user and wait for events
+// Create user and wait for events that resolve the command
 await app.Users.create({
   name: 'John Doe',
   email: 'john@example.com'
 }).await('UserCreated', 'EmailSent');
+
+// Side-effect listener (does not resolve the command)
+await app.Users.create({
+  name: 'John Doe',
+  email: 'john@example.com'
+}).on('EmailSent', (payload) => {
+  console.log(payload);
+});
 ```
 
 ## Set Up a Custom Dispatcher
@@ -120,12 +129,16 @@ await app.Orders('order-123').cancel({ reason: 'Customer request' });
 // Command with event awaiting
 await app.Orders.create({ items: [...] })
   .await('OrderCreated', 'PaymentProcessed');
+
+// Command with a side-effect listener
+await app.Orders.create({ items: [...] })
+  .on('InventoryReserved', (payload) => {});
 ```
 
 ### Query Pattern
 
 ```typescript
-// Simple query
+// Simple query (inferred name: first method is called)
 await app.Products.query.findAll();
 
 // Query with filters
@@ -135,8 +148,11 @@ await app.Products.query
   .orderBy('price', 'asc')
   .limit(20);
 
+// Explicit query name (name is not called; chained methods only)
+await app.Users.query.listUsers.filterBy({ active: true }).limit(10);
+
 // Query with aggregate ID
-await app.Products('prod-123').query.getDetails().withReviews();
+await app.Products('prod-123').query.getDetails.withReviews();
 ```
 
 ### Hierarchical Namespaces

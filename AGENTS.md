@@ -4,22 +4,29 @@
 
 ```
 app-service/
-├── index.ts              # Main implementation - proxy-based fluent API
-├── index.test.ts         # Comprehensive test suite (32 tests)
+├── index.ts              # Main implementation — proxy-based fluent API
+├── RPCSubscription.ts    # Optional RPC reply helper (not package-exported)
+├── index.test.ts         # Test suite (35 tests)
 ├── examples.ts           # Usage examples and patterns
 ├── package.json          # Package configuration and scripts
 ├── tsconfig.json         # TypeScript strict mode configuration
-└── docs/
-    ├── README.md         # Main documentation
-    ├── API.md            # Complete API reference
-    ├── QUICKSTART.md     # Quick start guide
-    └── *.md              # Additional documentation
+├── README.md             # Main documentation
+├── API.md                # Complete API reference
+├── QUICKSTART.md         # Quick start guide
+├── CHANGELOG.md          # Version history
+├── PROJECT_OVERVIEW.md   # Package overview
+└── IMPLEMENTATION_SUMMARY.md
 ```
 
 **Key Files:**
-- `index.ts` - Core implementation (~387 lines). Contains proxy handlers, state management, and object builders.
-- `index.test.ts` - Test suite covering all features, edge cases, and error scenarios.
-- `examples.ts` - Runnable examples demonstrating real-world usage patterns.
+- `index.ts` — Core implementation. Proxy handlers, state management, object builders, `.await()` / `.on()`.
+- `RPCSubscription.ts` — Reply-queue helper for `options.events` and `options.listeners`. Import the file directly; it is not re-exported from `index.ts`.
+- `index.test.ts` — Commands, queries, aggregate IDs, event awaiting, dispatcher, errors.
+- `examples.ts` — Runnable examples.
+
+Public package exports (`package.json` `"exports": { ".": "./index.ts" }`):
+- Default: `app`
+- Named: `setDispatcher`, `resetDispatcher`, `EventListener`, `CommandObject`, `QueryObject`, `DispatchObject`, `Dispatcher`
 
 ## Build, Test, and Development Commands
 
@@ -38,17 +45,17 @@ bun run typecheck
 ```
 
 **What each does:**
-- `bun test` - Executes the full test suite (32 tests, ~40ms)
-- `bun test --watch` - Continuously runs tests on file changes
-- `bun run examples` - Runs 10 real-world usage examples
-- `bun run typecheck` - Validates TypeScript types without emitting files
+- `bun test` — Full suite (35 tests)
+- `bun test --watch` — Re-runs on file changes
+- `bun run examples` — 10 usage examples
+- `bun run typecheck` — `tsc --noEmit`
 
 ## Coding Style & Naming Conventions
 
 **TypeScript Configuration:**
 - Strict mode enabled (`strict: true`)
 - Target: ESNext with bundler module resolution
-- No implicit any, unused locals checked
+- No implicit any; unused locals are not enforced (`noUnusedLocals: false`)
 
 **Style Guidelines:**
 - **Indentation:** 2 spaces
@@ -82,7 +89,7 @@ function createCommandObject(
     kind: 'command',
     name: commandName,
     payload,
-    options: { /* ... */ },
+    options: { /* aggregateId, events, listeners */ },
   };
 }
 ```
@@ -95,25 +102,19 @@ function createCommandObject(
 - Organized by feature area using `describe()` blocks
 - Use descriptive test names: `should [expected behavior] when [condition]`
 - Each test should be independent and isolated
-- Use `beforeEach()` for test setup
+- Use `beforeEach()` for test setup (`setDispatcher` to capture objects)
 
 **Coverage Requirements:**
-- All public APIs must have tests
+- Public APIs should have tests (`.on()` / `EventListener` / `RPCSubscription` currently do not)
 - Test both success and error paths
 - Include edge cases and boundary conditions
-- Maintain 100% test pass rate
+- Maintain a passing suite
 
 **Test Naming Pattern:**
 ```typescript
 describe('Feature Area', () => {
   test('should perform action when condition is met', async () => {
-    // Arrange
-    const input = { /* ... */ };
-    
-    // Act
     const result = await app.Namespace.command(input);
-    
-    // Assert
     expect(result.kind).toBe('command');
   });
 });
@@ -121,13 +122,8 @@ describe('Feature Area', () => {
 
 **Running Specific Tests:**
 ```bash
-# Run all tests
 bun test
-
-# Run with verbose output
 bun test --verbose
-
-# Run in watch mode
 bun test --watch
 ```
 
@@ -181,21 +177,30 @@ test: add edge cases for aggregate ID handling
 
 **Design Patterns:**
 - **Proxy Pattern:** Dynamic API generation for fluent interface
-- **Builder Pattern:** Immutable state construction
-- **Strategy Pattern:** Pluggable dispatcher system
+- **Builder Pattern:** Namespace / query chain built by creating new proxy state
+- **Strategy Pattern:** Pluggable process-wide dispatcher (`setDispatcher`)
+
+**Runtime objects:**
+- `CommandObject`: `{ id, namespace, kind: 'command', name, payload, options }`
+  - `options` may include `aggregateId`, `events`, `listeners`
+- `QueryObject`: `{ id, namespace, kind: 'query', name, payload, options }`
+  - `payload` items are `{ method, args? }`
+  - Inferred query name: first payload item often `{ method: '', args }`
 
 **Key Concepts:**
-- **State Isolation:** Each call creates new state, preventing leakage
-- **Immutability:** State objects are never mutated, only copied
-- **Type Safety:** Full TypeScript support with exported interfaces
+- **Lazy commands:** `createAwaitableCommand` dispatches on first `then`/`catch`/`finally`
+- **Queries:** become thenable once `queryChain.length > 0`; each `then`/`catch` dispatches (no cache, no `finally`)
+- **State copies:** namespace and query-chain proxies spread into new `BuilderState`
+- **Shared command state:** `.await()` and `.on()` mutate the same `BuilderState` on the thenable
+- **Global dispatcher:** one `globalDispatcher` per process
 
 **Adding New Features:**
-1. Update `BuilderState` interface if needed
-2. Modify proxy handlers in `createAppProxy()`
-3. Add corresponding object builder function
+1. Update `BuilderState` / public types if needed
+2. Modify proxy handlers in `createAppProxy()` or `createAwaitableCommand()`
+3. Copy any new fields into `commandState` when executing a command
 4. Export new types if public-facing
-5. Add comprehensive tests
-6. Update documentation
+5. Add tests
+6. Update README.md and API.md
 
 ## Security & Configuration Tips
 
@@ -204,14 +209,13 @@ test: add edge cases for aggregate ID handling
 - Validate dispatcher responses before processing
 - Use environment variables for configuration
 - Sanitize user input in custom dispatchers
+- Listener `handler` functions must stay in-process; they will not survive `JSON.stringify`
 
 **Configuration:**
 ```typescript
-// Set up dispatcher at application startup
 import { setDispatcher } from '@mojkit/app-service';
 
 setDispatcher(async (obj) => {
-  // Your dispatch logic
   return await messageBus.publish(obj);
 });
 ```
@@ -219,11 +223,11 @@ setDispatcher(async (obj) => {
 ## Agent-Specific Instructions
 
 **When modifying core logic (`index.ts`):**
-- Preserve immutability patterns
-- Maintain state isolation between calls
-- Update all affected tests
+- Preserve per-call namespace isolation for new proxies
+- If adding fields before command execution, copy them onto `commandState` in `apply`
+- Update affected tests
 - Verify no TypeScript errors
-- Run full test suite before committing
+- Run the full test suite
 
 **When adding features:**
 - Follow existing patterns (proxy handlers, state management)
@@ -242,5 +246,4 @@ setDispatcher(async (obj) => {
 **Performance Considerations:**
 - Proxy overhead is minimal but avoid unnecessary proxy creation
 - Keep state objects small and focused
-- Use object spread for immutable updates
 - Avoid synchronous blocking operations in dispatchers
