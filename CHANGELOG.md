@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.0.0] - 2024-01-01
+## [1.0.0] - 2026-06-16
 
 ### Added
 
@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Automatic UUID v4 generation for all commands and queries
 - Customizable dispatcher function via `setDispatcher()`
 - Default dispatcher that returns the generated object
-- Full TypeScript support with exported types:
+- Exported TypeScript types (the `app` proxy itself is untyped):
   - `CommandObject`
   - `QueryObject` (`name` plus `payload[].method`)
   - `DispatchObject`
@@ -32,11 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Validates event list in `.await()`
   - Clear error messages for common mistakes
 - State isolation between calls
-- Production-ready implementation with:
-  - Strict TypeScript configuration
-  - Comprehensive test suite (35 tests, 100% pass rate)
-  - Example implementations
-  - Full API documentation
+- Strict TypeScript configuration
+- Test suite (35 tests, all passing)
+- Example implementations
+- Full API documentation
 
 ### Features
 
@@ -63,7 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Comprehensive README.md with usage examples
 - Detailed API.md with full API reference
-- examples.ts with 10 real-world examples
+- examples.ts with 10 usage examples
 - Inline code documentation with JSDoc comments
 - Type definitions for all public APIs
 
@@ -80,15 +79,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Complex scenarios
   - Edge cases
 - 100% test pass rate
-- Tests for state isolation and proper cleanup
+- Tests for state isolation and dispatcher reset
+- `.on()`, `EventListener`, and `RPCSubscription` are not covered by the suite
 
 ### Developer Experience
 
 - Clean, intuitive fluent API
-- Full TypeScript type safety
+- Exported object types; the fluent proxy is untyped
 - Helpful error messages
-- Zero runtime dependencies (except crypto for UUID)
+- No runtime dependencies. Ids come from `crypto.randomUUID`
 - Works with Bun runtime
 - Fast execution and testing
 
-[1.0.0]: https://github.com/mojkit/app-service/releases/tag/v1.0.0
+[1.0.0]: https://github.com/mojkit/js-app-service/commit/75461738a96ae0b5b58cce537e5e66184299cb5d

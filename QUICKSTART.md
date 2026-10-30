@@ -4,9 +4,7 @@ Get up and running with `@mojkit/app-service` in 5 minutes.
 
 ## Installation
 
-```bash
-bun install @mojkit/app-service
-```
+This package is private and is not on a registry. Depend on a local path (`"@mojkit/app-service": "file:../app-service"`) or the git remote `github.com/mojkit/js-app-service`.
 
 ## Basic Usage
 
@@ -74,16 +72,18 @@ await app.Users('user-123').updateProfile({
 await app.Users('user-123').query.getProfile();
 ```
 
-### 5. Wait for events or listen for side effects
+### 5. Record events or side-effect listeners
+
+`.await()` and `.on()` only add fields on the command. They do not subscribe to a bus. The promise still resolves with the dispatcher result.
 
 ```typescript
-// Create user and wait for events that resolve the command
+// options.events = ['UserCreated', 'EmailSent']
 await app.Users.create({
   name: 'John Doe',
   email: 'john@example.com'
 }).await('UserCreated', 'EmailSent');
 
-// Side-effect listener (does not resolve the command)
+// options.listeners records the handler. It does not resolve the command.
 await app.Users.create({
   name: 'John Doe',
   email: 'john@example.com'
@@ -126,11 +126,11 @@ await app.Orders.create({ items: [...], total: 99.99 });
 // Command with aggregate ID
 await app.Orders('order-123').cancel({ reason: 'Customer request' });
 
-// Command with event awaiting
+// options.events
 await app.Orders.create({ items: [...] })
   .await('OrderCreated', 'PaymentProcessed');
 
-// Command with a side-effect listener
+// options.listeners
 await app.Orders.create({ items: [...] })
   .on('InventoryReserved', (payload) => {});
 ```

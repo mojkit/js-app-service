@@ -2,7 +2,7 @@
 
 ## Overview
 
-Successfully implemented a production-ready TypeScript package (`@mojkit/app-service`) that converts fluent method chains
+`@mojkit/app-service` converts fluent method chains
 into structured command and query objects for message bus or WebSocket dispatch.
 
 ## What Was Built
@@ -26,7 +26,7 @@ A sophisticated proxy-based system that provides:
    - Automatic UUID v4 generation for all operations
    - Hierarchical namespace support (e.g., `MyContext.MyAggregate`)
    - Customizable dispatcher function
-   - Full TypeScript type safety
+   - Exported object types. The `app` proxy is untyped
    - Comprehensive error handling and validation
 
 ### Architecture Highlights
@@ -34,7 +34,7 @@ A sophisticated proxy-based system that provides:
 - **Proxy Pattern**: Uses JavaScript Proxy to intercept property access and function calls
 - **Builder Pattern**: Maintains internal state for building command/query objects
 - **Strategy Pattern**: Pluggable dispatcher for different transport mechanisms
-- **Type Safety**: Full TypeScript support with exported interfaces
+- **Type Safety**: Exported command, query, and dispatcher types. The `app` proxy is untyped
 
 ### Code Quality
 
@@ -94,10 +94,9 @@ A sophisticated proxy-based system that provides:
    - Tests for commands, queries, aggregate IDs, event awaiting, dispatcher, errors
    - `.on()`, `EventListener`, and `RPCSubscription` are not covered yet
 
-9. **`examples.ts`** (192 lines)
-   - 10 real-world usage examples
-   - Demonstrates all features
-   - Includes error handling examples
+9. **`examples.ts`** (193 lines)
+   - 10 usage examples: commands, queries, aggregate ids, `.await()`, a custom dispatcher, and two error cases
+   - Does not demonstrate `.on()` or `RPCSubscription`
 
 ### Configuration Files
 
@@ -144,19 +143,17 @@ A sophisticated proxy-based system that provides:
 
 ### 5. Error Handling
 
-**Decision**: Throw errors immediately for invalid patterns
+**Decision**: Throw on the operation that is invalid
 **Rationale**:
-- Fail fast for developer mistakes
-- Clear, actionable error messages
-- Prevents silent failures
+- Empty `.await()`, a bad `.on()`, a query with no namespace, and a zero-argument call throw at that call
+- A bare aggregate id, a first query method with more than one argument, and the same event in both `.await()` and `.on()` throw when the thenable is awaited or called
 
 ### 6. TypeScript Types
 
 **Decision**: Export all public types and interfaces
 **Rationale**:
-- Enables type-safe usage in consuming code
-- Provides excellent IDE autocomplete
-- Documents the API through types
+- Documents the dispatcher contract
+- The `app` proxy is untyped, so chain names are not checked by the compiler
 
 ## Testing Results
 
@@ -165,7 +162,7 @@ A sophisticated proxy-based system that provides:
 - **Total Tests**: 35
 - **Passing**: 35 (100%)
 - **Failing**: 0
-- **Execution Time**: ~37ms
+- **Execution Time**: not pinned; `bun test` runs this file only
 
 ### Test Coverage Areas
 
@@ -216,7 +213,7 @@ A sophisticated proxy-based system that provides:
 
 ## Performance Characteristics
 
-- **Proxy Overhead**: Minimal, single-digit microseconds per call
+- **Proxy Overhead**: one proxy per chain step. No benchmark is checked in
 - **Memory Usage**: Low, state objects are small and short-lived
 - **Scalability**: Per-call proxies; one global dispatcher per process
 - **Async Support**: Full Promise-based API
@@ -229,9 +226,8 @@ A sophisticated proxy-based system that provides:
 - Comprehensive inline documentation
 
 ✅ **Testing**
-- 100% test pass rate
-- Edge cases covered
-- Error scenarios tested
+- 35 tests passing
+- `.on()` and `RPCSubscription` are not in the suite
 
 ✅ **Documentation**
 - README with usage examples
@@ -245,9 +241,8 @@ A sophisticated proxy-based system that provides:
 - `any` is used for listener/dispatcher payloads
 
 ✅ **Error Handling**
-- Validation at all entry points
 - Clear error messages
-- Fail-fast behavior
+- Some checks run on the call; query argument count and `.await()` / `.on()` overlap run when the thenable executes
 
 ✅ **Best Practices**
 - New proxy state for namespace and query-chain steps
@@ -278,7 +273,7 @@ await app.Users.query.findAll().where({ active: true }).limit(10);
 
 ## Future Enhancement Opportunities
 
-While the current implementation is production-ready, potential enhancements could include:
+Not in this package:
 
 1. **Middleware System**: Allow interceptors for logging, validation, etc.
 2. **Retry Logic**: Built-in retry mechanism for failed dispatches
@@ -298,8 +293,7 @@ The implementation successfully delivers all requirements from the README.md spe
 - ✅ Event awaiting and `.on()` listeners
 - ✅ UUID generation
 - ✅ Customizable dispatcher
-- ✅ Full TypeScript support
-- ✅ Comprehensive error handling
-- ✅ Production-ready code quality
+- ✅ Exported command and query types; untyped `app` proxy
+- ✅ Errors for the illegal chains in README.md
 
-The package is ready for production use with excellent test coverage, comprehensive documentation, and a clean, maintainable codebase.
+The fluent API matches README.md. The 35 tests pass. `.on()` and `RPCSubscription` are not in that suite.

@@ -12,9 +12,7 @@
 
 ## Installation
 
-```bash
-bun install @mojkit/app-service
-```
+`@mojkit/app-service` is private and is not published to a registry. Point a dependency at a local checkout (`"@mojkit/app-service": "file:../app-service"`). Source remote: `github.com/mojkit/js-app-service`.
 
 ## Core Concepts
 
@@ -135,9 +133,9 @@ await app.Users.create({ name: 'John' }).await('UserCreated', 'EmailSent');
 }
 ```
 
-**Note:** When `.await()` is used, the command waits for the specified event(s). Without `.await()`, it follows the RPC pattern and waits for a direct response.
+`.await()` stores names on `options.events`. `.on()` stores listeners on `options.listeners`. Neither subscribes to a bus. The promise resolves with the dispatcher return value. The default dispatcher returns the command object immediately. Reply waiting, if you need it, belongs in the dispatcher (`RPCSubscription` in `./RPCSubscription.ts` is not a package export).
 
-The command is dispatched only when the returned thenable is awaited (or `.then()` / `.catch()` / `.finally()` is called). Chain `.await()` and `.on()` before awaiting.
+The command is dispatched only when the returned thenable is awaited (or `.then()` / `.catch()` / `.finally()` is called). Chain `.await()` and `.on()` before awaiting. A later await reuses that result.
 
 #### Command with Event Listeners
 
@@ -352,6 +350,8 @@ Listeners are stored by `eventName` (one handler per name). `handler` is invoked
 
 ## Advanced Usage
 
+These sketches are not runnable as written. `amqplib`, `waitForResponse`, and the WebSocket server are not part of this package. `JSON.stringify` drops listener handlers.
+
 ### Custom Dispatcher with RabbitMQ
 
 ```typescript
@@ -370,7 +370,7 @@ setDispatcher(async (obj) => {
     messageId: obj.id,
   });
   
-  // Wait for response if not using event awaiting
+  // Caller-supplied. This package does not wait on a reply.
   if (obj.kind === 'command' && !obj.options.events) {
     return await waitForResponse(obj.id);
   }
@@ -459,7 +459,8 @@ await app.Users();
 #### No Command After Aggregate ID
 
 ```typescript
-// ❌ Error: No command or query specified after aggregateId
+// The bare expression does not throw.
+// Await or call it: No command or query specified after aggregateId
 await app.Users('user-123');
 ```
 
@@ -506,7 +507,7 @@ await app.Users.query.getUserInfo('user-123', 'extra-arg');
 
 2. **Use aggregate IDs for entity-specific operations**: When operating on a specific entity, use the aggregate ID pattern.
 
-3. **Choose between RPC, event awaiting, and listeners**: `.await()` resolves the command from an event. `.on()` is for side effects only. Omit both for a direct RPC result.
+3. **Choose what the dispatcher should wait for**: `.await()` records event names. `.on()` records side-effect listeners. Omit both when the dispatcher should treat the call as a direct result. This package resolves with the dispatcher return value in every case.
 
 4. **Handle dispatcher errors**: Always wrap dispatcher calls in try-catch blocks.
 
@@ -534,7 +535,7 @@ await app.Users.create({ name: 'John' });
 See `examples.ts` for comprehensive usage examples including:
 - Basic commands and queries
 - Aggregate ID usage
-- Event awaiting and listeners
+- Event awaiting (`.on()` is documented above; `examples.ts` does not use it)
 - Custom dispatchers
 - Real-world scenarios (user management, e-commerce)
 - Error handling

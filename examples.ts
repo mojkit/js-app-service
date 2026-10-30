@@ -2,7 +2,7 @@
  * Examples demonstrating the usage of @mojkit/app-service
  */
 
-import app, { setDispatcher, type DispatchObject } from './index';
+import app, { resetDispatcher, setDispatcher, type DispatchObject } from './index';
 
 // Example 1: Basic Command
 async function basicCommand() {
@@ -65,6 +65,7 @@ async function customDispatcher() {
 
   const result = await app.Users.create({ name: 'John Doe', email: 'john@example.com' });
   console.log('Response:', JSON.stringify(result, null, 2));
+  resetDispatcher();
   console.log('');
 }
 
@@ -105,7 +106,7 @@ async function orderProcessing() {
   console.log('Example 8: E-commerce Order Processing');
 
   // Create an order with event awaiting
-  console.log('Creating order and waiting for events...');
+  console.log('Creating order with event names on the command...');
   const orderResult = await app.Ecommerce.Orders.createOrder({
     customerId: 'cust-456',
     items: [

@@ -4,9 +4,17 @@ A TypeScript package that converts fluent method chains into structured command 
 
 ## Installation
 
-```bash
-bun install @mojkit/app-service
+`@mojkit/app-service` is private and is not published to a registry. Point a dependency at a local checkout:
+
+```json
+{
+  "dependencies": {
+    "@mojkit/app-service": "file:../app-service"
+  }
+}
 ```
+
+Source remote: `github.com/mojkit/js-app-service`.
 
 ## Overview
 
@@ -70,10 +78,9 @@ await app.MyContext.MyAggregate.myCommand({ foo: 'bar' }).await('UserCreated', '
 }
 ```
 
-**Note:** When `.await()` is used, the command waits for the specified event(s).
-Without `.await()`, it follows the RPC pattern and waits for a direct response.
+`.await()` stores those names on `options.events`. `.on()` stores listeners on `options.listeners`. This package does not subscribe to a bus. The promise resolves with whatever the dispatcher returns. The default dispatcher returns the command object immediately. A dispatcher that should wait on replies can use `RPCSubscription` from `./RPCSubscription.ts` (it is not a package export).
 
-Dispatch happens when the command thenable is awaited (or `.then()` / `.catch()` / `.finally()` is used). `.await()` and `.on()` must be chained before that.
+Dispatch happens when the command thenable is awaited (or `.then()` / `.catch()` / `.finally()` is used). `.await()` and `.on()` must be chained before that. A second await reuses the same dispatch.
 
 ### Command with Event Listeners
 
@@ -145,7 +152,7 @@ await app.Products.query.search('laptop');
 }
 ```
 
-Calling that first method with more than one argument throws. Further chained methods may take any number of arguments.
+Calling that first method with more than one argument throws when the query is dispatched, not when the method is called. Further chained methods may take any number of arguments.
 
 The query must include at least one chain step after `.query` before it is awaitable (`await app.Users.query.getAll` does not dispatch).
 
@@ -281,29 +288,30 @@ app.Users.create({ name: 'John', email: 'john@example.com' });
 
 ## Error Cases
 
-The following patterns are **illegal** and will throw errors:
-
 ```typescript
-// No command after namespace
+// No command after namespace.
+// Throws immediately: No command specified after namespace
 app.MyContext.MyAggregate();
 
-// No command or query after aggregateId
-app.MyContext.MyAggregate('id-123');
-
-// aggregateId without value
+// Same error. The empty call throws before `.myCommand` runs.
 app.MyContext.MyAggregate().myCommand({ foo: 'bar' });
 
-// First invoked query method with more than one argument
-app.UserManagement.query.getUserInfo('user-123', 'extra-arg');
+// Bare aggregate id does not throw. Await or call it and it throws:
+// No command or query specified after aggregateId
+await app.MyContext.MyAggregate('id-123');
 
-// Empty .await() list
+// Returns a thenable. Throws when dispatched:
+// First method in query chain can only have one argument
+await app.UserManagement.query.getUserInfo('user-123', 'extra-arg');
+
+// Throws immediately: At least one event name is required for .await()
 app.Users.create({ name: 'John' }).await();
 ```
 
 ## TypeScript Support
 
-Full TypeScript support with type inference for namespaces, commands, and queries (types to be defined based on your domain model).
+`CommandObject`, `QueryObject`, `DispatchObject`, `Dispatcher`, and `EventListener` are exported. The default `app` proxy is untyped, so namespace and command names are not inferred. Wrap calls if you want typed payloads (see API.md).
 
 ## License
 
-MIT
+`package.json` does not declare a license, and this package has no LICENSE file.

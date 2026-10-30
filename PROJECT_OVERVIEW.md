@@ -20,11 +20,11 @@ query objects for dispatch over message buses (e.g., RabbitMQ) or WebSockets.
 - 🔍 **Query Pattern**: Perform read operations with method chaining
 - 🏷️ **Namespace Support**: Hierarchical domain organization
 - 🆔 **Aggregate IDs**: Target specific entity instances
-- ⏳ **Event Awaiting**: Wait for specific events after commands
+- ⏳ **Event Awaiting**: Records event names on the command for the dispatcher
 - 📡 **Event Listeners**: `.on()` side-effect handlers on commands
-- 🔐 **Type Safety**: Full TypeScript support with exported types
+- 🔐 **Type Safety**: Exported object types. The `app` proxy is untyped
 - 🔌 **Pluggable Dispatcher**: Customize how commands/queries are dispatched
-- ✅ **Production Ready**: Comprehensive tests, documentation, and error handling
+- ✅ **Tests**: 35 passing. `.on()` and `RPCSubscription` are not in the suite
 
 ## 📊 Project Statistics
 
@@ -72,7 +72,7 @@ await app.Users.query.findAll().where({ active: true }).limit(10);
 // Use aggregate ID
 await app.Users('user-123').updateProfile({ name: 'Jane' });
 
-// Wait for events
+// Record event names. This does not subscribe to a bus.
 await app.Users.create({ name: 'John' }).await('UserCreated', 'EmailSent');
 await app.Users.create({ name: 'John' }).on('EmailSent', (payload) => {});
 ```
@@ -142,7 +142,7 @@ bun test
 | CHANGELOG.md              | Version history and release notes         |
 | IMPLEMENTATION_SUMMARY.md | Technical implementation details          |
 | AGENTS.md                 | Repository and agent guidelines           |
-| examples.ts               | 10 real-world usage examples              |
+| examples.ts               | 10 usage examples                         |
 
 ## 🔧 Available Scripts
 
@@ -226,7 +226,7 @@ app.Ecommerce.Orders.create({ ... })
 
 ## 🔒 Type Safety
 
-All public APIs are fully typed:
+These exported types match `index.ts`. The default `app` proxy is untyped:
 
 ```typescript
 interface EventListener {
@@ -264,7 +264,7 @@ type Dispatcher = (obj: DispatchObject) => Promise<any>;
 
 ## ⚡ Performance
 
-- **Proxy Overhead**: Minimal (microseconds)
+- **Proxy Overhead**: one proxy per chain step. No benchmark is checked in
 - **Memory Usage**: Low (small, short-lived objects)
 - **Scalability**: Per-call proxies; one global dispatcher per process
 - **Async Support**: Full Promise-based API
@@ -281,7 +281,7 @@ The package validates all operations and provides clear error messages:
 - ❌ Same event in both `.await()` and `.on()`
 - ❌ First query method with more than one argument
 
-## 🌟 Production Ready
+## 🌟 Status
 
 ✅ **Code Quality**
 - Strict TypeScript
@@ -289,9 +289,8 @@ The package validates all operations and provides clear error messages:
 - Comprehensive documentation
 
 ✅ **Testing**
-- 100% test pass rate
-- Edge cases covered
-- Error scenarios tested
+- 35 tests passing
+- `.on()` and `RPCSubscription` are not in the suite
 
 ✅ **Documentation**
 - Multiple documentation files
@@ -299,8 +298,8 @@ The package validates all operations and provides clear error messages:
 - API reference
 
 ✅ **Best Practices**
-- Immutable state
-- Type safety
+- Namespace and query steps copy state. `.await()` and `.on()` share one command state
+- Exported object types; untyped `app` proxy
 - Error handling
 
 ## 🔮 Future Enhancements
@@ -316,11 +315,11 @@ Potential improvements (not required for v1.0):
 
 ## 📝 License
 
-MIT
+`package.json` does not declare a license, and this package has no LICENSE file.
 
 ## 🤝 Contributing
 
-This is a production-ready implementation. All requirements from the README.md specification have been fully implemented and tested.
+The README behavior is implemented. The test suite does not cover `.on()` or `RPCSubscription`.
 
 ## 📞 Support
 
