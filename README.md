@@ -78,9 +78,9 @@ await app.MyContext.MyAggregate.myCommand({ foo: 'bar' }).await('UserCreated', '
 }
 ```
 
-`.await()` stores those names on `options.events`. `.on()` stores listeners on `options.listeners`. This package does not subscribe to a bus. The promise resolves with whatever the dispatcher returns. The default dispatcher returns the command object immediately. A dispatcher that should wait on replies can use `RPCSubscription` from `./RPCSubscription.ts` (it is not a package export).
+`.await()` stores those names on `options.events` and sets `awaitResponse: true`. `.on()` stores listeners on `options.listeners` and also sets `awaitResponse: true`. This package does not subscribe to a bus. The promise resolves with whatever the dispatcher returns. The default dispatcher returns the command object immediately. A dispatcher that should wait on replies can use `RPCSubscription` from `./RPCSubscription.ts` (it is not a package export).
 
-Dispatch happens when the command thenable is awaited (or `.then()` / `.catch()` / `.finally()` is used). `.await()` and `.on()` must be chained before that. A second await reuses the same dispatch.
+Commands dispatch automatically after two microtasks, so a call without `await` is fire-and-forget (`awaitResponse` unset) while `await app.Ns.cmd(payload)` sets `awaitResponse: true` before dispatch. `.await()` and `.on()` must be chained synchronously before dispatch. A second await reuses the same dispatch.
 
 ### Command with Event Listeners
 

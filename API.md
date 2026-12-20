@@ -133,9 +133,9 @@ await app.Users.create({ name: 'John' }).await('UserCreated', 'EmailSent');
 }
 ```
 
-`.await()` stores names on `options.events`. `.on()` stores listeners on `options.listeners`. Neither subscribes to a bus. The promise resolves with the dispatcher return value. The default dispatcher returns the command object immediately. Reply waiting, if you need it, belongs in the dispatcher (`RPCSubscription` in `./RPCSubscription.ts` is not a package export).
+`.await()` stores names on `options.events` and sets `awaitResponse: true`. `.on()` stores listeners on `options.listeners` and sets `awaitResponse: true`. Neither subscribes to a bus. The promise resolves with the dispatcher return value. The default dispatcher returns the command object immediately. Reply waiting, if you need it, belongs in the dispatcher (`RPCSubscription` in `./RPCSubscription.ts` is not a package export).
 
-The command is dispatched only when the returned thenable is awaited (or `.then()` / `.catch()` / `.finally()` is called). Chain `.await()` and `.on()` before awaiting. A later await reuses that result.
+A command dispatches automatically after two microtasks. Without `await`, `awaitResponse` is unset (fire-and-forget). Plain `await` sets `awaitResponse: true`. Chain `.await()` and `.on()` synchronously before dispatch. A later await reuses that result.
 
 #### Command with Event Listeners
 

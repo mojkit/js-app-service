@@ -75,6 +75,31 @@ describe('app-service', () => {
     });
   });
 
+  describe('Command Invocation Modes', () => {
+    test('should dispatch a fire-and-forget command without await', async () => {
+      app.Users.fire({ id: 1 });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(capturedObject).not.toBeNull();
+      expect(capturedObject?.kind).toBe('command');
+      expect((capturedObject as CommandObject)?.name).toBe('fire');
+      expect((capturedObject as CommandObject)?.awaitResponse).toBeUndefined();
+    });
+
+    test('should mark a plain awaited command as awaitResponse', async () => {
+      await app.Users.create({ name: 'John' });
+
+      expect((capturedObject as CommandObject)?.awaitResponse).toBe(true);
+    });
+
+    test('should mark a command with .await(event) as awaitResponse', async () => {
+      await app.Users.create({ name: 'John' }).await('UserCreated');
+
+      expect((capturedObject as CommandObject)?.awaitResponse).toBe(true);
+      expect((capturedObject as CommandObject)?.options.events).toEqual(['UserCreated']);
+    });
+  });
+
   describe('Commands with Event Awaiting', () => {
     test('should handle single event await', async () => {
       await app.MyContext.MyAggregate.myCommand({ foo: 'bar' }).await('UserCreated');

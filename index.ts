@@ -24,6 +24,8 @@ export interface CommandObject {
   kind: 'command';
   name: string;
   payload: object;
+  /** True when the caller waits for a reply or for an awaited event. */
+  awaitResponse?: boolean;
   options: {
     aggregateId?: string | number;
     events?: string[];
@@ -64,6 +66,7 @@ interface BuilderState {
   queryName?: string;
   awaitEvents?: string[];
   listeners?: EventListener[];
+  awaitResponse?: boolean;
 }
 
 /**
@@ -94,6 +97,7 @@ function createCommandObject(
     kind: 'command',
     name: commandName,
     payload,
+    ...(state.awaitResponse && { awaitResponse: true }),
     options: {
       ...(state.aggregateId !== undefined && { aggregateId: state.aggregateId }),
       ...(state.awaitEvents && state.awaitEvents.length > 0 && { events: state.awaitEvents }),
@@ -213,7 +217,6 @@ function createAwaitableCommand(
   commandName: string,
   payload: object
 ): AwaitableCommand {
-  // Create a lazy executor that only runs when the promise is awaited
   let executed = false;
   let executionPromise: Promise<any> | null = null;
 
@@ -230,16 +233,35 @@ function createAwaitableCommand(
     return executionPromise!;
   };
 
-  // Create a thenable object that delays execution
+  // Fire-and-forget calls still dispatch without awaiting. Delay by two
+  // microtasks so an immediate `await` or `.await()` / `.on()` chain can set
+  // `awaitResponse` before the command is built.
+  queueMicrotask(() => {
+    queueMicrotask(() => {
+      if (!executed) {
+        const pending = getExecutionPromise();
+        if (!state.awaitResponse) {
+          // The caller did not await or chain .await()/.on(); never leave an
+          // unhandled rejection from a fire-and-forget command.
+          pending.catch(() => undefined);
+        }
+      }
+    });
+  });
+
+  // Create a thenable object that dispatches immediately when awaited
   const promise: AwaitableCommand = {
     [Symbol.toStringTag]: 'Promise',
     then(onFulfilled?: any, onRejected?: any) {
+      state.awaitResponse = true;
       return getExecutionPromise().then(onFulfilled, onRejected);
     },
     catch(onRejected?: any) {
+      state.awaitResponse = true;
       return getExecutionPromise().catch(onRejected);
     },
     finally(onFinally?: any) {
+      state.awaitResponse = true;
       return getExecutionPromise().finally(onFinally);
     },
     [AWAITABLE_COMMAND]: true,
@@ -253,7 +275,8 @@ function createAwaitableCommand(
       throw new Error('At least one event name is required for .await()');
     }
     state.awaitEvents = events;
-    return createAwaitableCommand(state, commandName, payload);
+    state.awaitResponse = true;
+    return promise;
   };
 
   // Add the on method
@@ -269,7 +292,8 @@ function createAwaitableCommand(
     };
 
     state.listeners = [...(state.listeners || []), listener];
-    return createAwaitableCommand(state, commandName, payload);
+    state.awaitResponse = true;
+    return promise;
   };
 
   // Mark as awaitable
